@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"><title>QuickSplit</title>
+<style>
+ body{font-family:Arial,sans-serif;max-width:720px;margin:30px auto;padding:0 12px}
+ input,select,button{padding:7px;margin:3px}.err{color:#c00}.ok{color:#080}
+ table{border-collapse:collapse;width:100%}td,th{border:1px solid #ccc;padding:6px}
+</style></head><body>
+<h1>QuickSplit</h1>
+
+<div id="login-view">
+  <h2>Login</h2>
+  <input id="username" placeholder="Username"><input id="password" type="password" placeholder="Password">
+  <button id="login-btn">Login</button>
+  <div id="login-error" class="err"></div>
+</div>
+
+<div id="app-view" hidden>
+  <p id="welcome"></p>
+  <h2>Create Group</h2>
+  <input id="group-name" placeholder="Group name">
+  <input id="group-members" placeholder="Members (comma separated)">
+  <button id="create-group-btn">Create Group</button>
+  <div id="group-error" class="err"></div>
+
+  <div id="group-section" hidden>
+    <h2 id="group-title"></h2>
+    <h3>Expense</h3>
+    <input id="expense-desc" placeholder="Description">
+    <input id="expense-amount" placeholder="Amount">
+    <select id="expense-paidby"></select>
+    <button id="save-expense-btn">Add Expense</button>
+    <div id="expense-error" class="err"></div>
+    <table><thead><tr><th>Description</th><th>Amount</th><th>Paid by</th><th>Status</th><th>Actions</th></tr></thead>
+      <tbody id="expense-list"></tbody></table>
+    <h3>Balances</h3><ul id="balances"></ul>
+    <button id="settle-btn">Settle Up</button>
+    <div id="settle-msg" class="ok"></div>
+  </div>
+</div>
+
+<script>
+let cur = null, editId = null;
+const $ = id => document.getElementById(id);
+async function api(m, u, b) {
+  const r = await fetch(u, { method: m, headers: { 'Content-Type': 'application/json' }, body: b ? JSON.stringify(b) : undefined });
+  return { ok: r.ok, data: await r.json() };
+}
+$('login-btn').onclick = async () => {
+  const r = await api('POST', '/api/login', { username: $('username').value, password: $('password').value });
+  if (r.ok) { $('login-view').hidden = true; $('app-view').hidden = false; $('welcome').textContent = 'Welcome, ' + r.data.user; }
+  else $('login-error').textContent = r.data.error;
+};
+$('create-group-btn').onclick = async () => {
+  const members = $('group-members').value.split(',').map(s => s.trim()).filter(Boolean);
+  const r = await api('POST', '/api/groups', { name: $('group-name').value, members });
+  if (!r.ok) { $('group-error').textContent = r.data.error; return; }
+  $('group-error').textContent = ''; cur = r.data; await load();
+};
+async function load() {
+  cur = (await api('GET', '/api/groups/' + cur.id)).data;
+  $('group-section').hidden = false; $('group-title').textContent = cur.name;
+  $('expense-paidby').innerHTML = cur.members.map(m => `<option>${m}</option>`).join('');
+  $('expense-list').innerHTML = cur.expenses.map(e => `<tr><td>${e.description}</td><td>${e.amount}</td><td>${e.paidBy}</td>
+    <td>${e.settled ? 'Settled' : 'Open'}</td><td><button class="edit-btn" onclick="editExp(${e.id})">Edit</button>
+    <button class="delete-btn" onclick="delExp(${e.id})">Delete</button></td></tr>`).join('');
+  const b = (await api('GET', `/api/groups/${cur.id}/balances`)).data;
+  $('balances').innerHTML = Object.entries(b).map(([m, v]) => `<li>${m}: ${v.toFixed(2)}</li>`).join('');
+}
+$('save-expense-btn').onclick = async () => {
+  const body = { description: $('expense-desc').value, amount: $('expense-amount').value, paidBy: $('expense-paidby').value };
+  const url = `/api/groups/${cur.id}/expenses` + (editId ? '/' + editId : '');
+  const r = await api(editId ? 'PUT' : 'POST', url, body);
+  if (!r.ok) { $('expense-error').textContent = r.data.error; return; }
+  $('expense-error').textContent = ''; editId = null; $('save-expense-btn').textContent = 'Add Expense';
+  $('expense-desc').value = ''; $('expense-amount').value = ''; $('settle-msg').textContent = ''; await load();
+};
+function editExp(id) {
+  const e = cur.expenses.find(x => x.id === id); editId = id;
+  $('expense-desc').value = e.description; $('expense-amount').value = e.amount; $('expense-paidby').value = e.paidBy;
+  $('save-expense-btn').textContent = 'Update Expense';
+}
+async function delExp(id) { await api('DELETE', `/api/groups/${cur.id}/expenses/${id}`); await load(); }
+$('settle-btn').onclick = async () => {
+  await api('POST', `/api/groups/${cur.id}/settle`); await load(); $('settle-msg').textContent = 'All settled up!';
+};
+</script></body></html>
