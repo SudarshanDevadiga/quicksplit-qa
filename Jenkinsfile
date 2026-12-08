@@ -1,7 +1,10 @@
 pipeline {
     agent any
-    // Requires on the Jenkins agent: Node 18+, JDK 17, Maven, Chrome, JMeter (on PATH).
-    // Plugin: "HTML Publisher". Windows agent? Replace `sh` with `bat`.
+
+    environment {
+        PATH = "/opt/homebrew/bin:/usr/local/bin:${env.PATH}"
+    }
+
     stages {
         stage('Checkout') { steps { checkout scm } }
 
@@ -30,6 +33,7 @@ pipeline {
             }
         }
     }
+
     post {
         always {
             publishHTML(target: [reportDir: 'selenium-tests/reports', reportFiles: 'ExtentReport.html',
